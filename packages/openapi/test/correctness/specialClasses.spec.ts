@@ -479,4 +479,66 @@ describe('special classes', () => {
       };
     }>();
   });
+
+  it('leaves class #private fields and prototype getters out of output schemas', async () => {
+    class Account {
+      id = 'acc_1';
+      #token = 'internal';
+      constructor(
+        public first: string,
+        public last: string,
+      ) {}
+      get fullName() {
+        return `${this.first} ${this.last}`;
+      }
+    }
+
+    const doc = await generateOpenApiDoc(
+      t.router({
+        account: baseProcedure.query(() => new Account('Ada', 'Example')),
+        literal: baseProcedure.query(() => ({
+          get label() {
+            return 'own getter';
+          },
+          id: 'x',
+        })),
+      }),
+    );
+    await expect(doc).toBeValidOpenApiDoc();
+    expect(doc).toMatchInlineSnapshot(`
+      {
+        "GET /account": { "output": { "$ref": "#/components/schemas/Account" } },
+        "GET /literal": {
+          "output": {
+            "type": "object",
+            "properties": { "label": { "type": "string" }, "id": { "type": "string" } },
+            "required": ["label", "id"],
+            "additionalProperties": false,
+          },
+        },
+        "#/components/schemas": {
+          "Account": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "first": { "type": "string" },
+              "last": { "type": "string" },
+            },
+            "required": ["id", "first", "last"],
+            "additionalProperties": false,
+          },
+        },
+      }
+    `);
+    await expect(doc).toGenerateHeyApiTypes<{
+      account: {
+        input: void;
+        output: { id: string; first: string; last: string };
+      };
+      literal: {
+        input: void;
+        output: { label: string; id: string };
+      };
+    }>();
+  });
 });

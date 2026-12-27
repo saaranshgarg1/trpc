@@ -4,9 +4,12 @@ import type { TRPCPathSeparator } from '@trpc/server';
 import {
   getNameOfDeclaration,
   isCallExpression,
+  isClassLikeDeclaration,
   isComputedPropertyName,
+  isGetAccessorDeclaration,
   isPropertyAccessExpression,
   isPropertyAssignment,
+  isSetAccessorDeclaration,
   isVariableDeclaration,
   type Declaration,
   type Expression,
@@ -437,6 +440,23 @@ function shouldSkipPropertySymbol(prop: TsSymbol): boolean {
     const declarationName = getNameOfDeclaration(declaration);
     return !!declarationName && isComputedPropertyName(declarationName);
   });
+}
+
+/**
+ * `JSON.stringify` sends neither `#private` fields nor class accessors:
+ * private fields are not properties at all, and getters live on the
+ * prototype. Getters on object literals are own properties and are sent.
+ */
+function isPrivateOrClassAccessor(prop: TsSymbol): boolean {
+  if (prop.name.startsWith('#')) {
+    return true;
+  }
+  return getDeclarations(prop).some(
+    (declaration) =>
+      isClassLikeDeclaration(declaration.parent) &&
+      (isGetAccessorDeclaration(declaration) ||
+        isSetAccessorDeclaration(declaration)),
+  );
 }
 
 function getReferencedSchema(
@@ -1503,6 +1523,9 @@ function convertPlainObject(
 
   for (const prop of typeProps) {
     if (shouldSkipPropertySymbol(prop)) {
+      continue;
+    }
+    if (ctx.direction === 'output' && isPrivateOrClassAccessor(prop)) {
       continue;
     }
 
