@@ -20,8 +20,14 @@ function createBody(
       // formData), so read it with the size limit
       source = req.body;
     } else if (req.body !== undefined) {
-      // If the body is already a string, return it directly
+      // A JSON body parser (Next.js, express.json()) parses the body before
+      // tRPC sees it, so a string `req.body` is a parsed JSON string value,
+      // not raw JSON text. Re-encode it so the procedure gets the string.
       if (typeof req.body === 'string') {
+        const contentType = req.headers['content-type']?.toLowerCase() ?? '';
+        if (contentType.split(';', 1)[0]?.trim() === 'application/json') {
+          return JSON.stringify(req.body);
+        }
         return req.body;
       }
       // A raw body parser, such as `express.raw()`, leaves the bytes it read
