@@ -167,8 +167,8 @@ function transformResultInner<TRouter extends AnyRouter, TOutput>(
 }
 
 class TransformResultError extends Error {
-  constructor() {
-    super('Unable to transform response from server');
+  constructor(cause?: unknown) {
+    super('Unable to transform response from server', { cause });
   }
 }
 
@@ -186,8 +186,8 @@ export function transformResult<TRouter extends AnyRouter, TOutput>(
   try {
     // Use the data transformers on the JSON-response
     result = transformResultInner(response, transformer);
-  } catch {
-    throw new TransformResultError();
+  } catch (cause) {
+    throw new TransformResultError(cause);
   }
 
   // check that output of the transformers is a valid TRPCResponse
