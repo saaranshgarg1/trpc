@@ -240,4 +240,30 @@ describe('procedures', () => {
       ),
     ).toEqual([]);
   });
+
+  it('excludes streaming queries that a plain GET cannot answer', async () => {
+    const router = t.router({
+      numbers: baseProcedure.query(async function* () {
+        yield 1;
+        yield 2;
+      }),
+      report: baseProcedure.query(() => ({ total: Promise.resolve(42) })),
+      asyncQuery: baseProcedure.query(async () => ({ data: 'x' })),
+      normal: baseProcedure.query(() => 'ok'),
+    });
+
+    const doc = await generateOpenApiDoc(router);
+    await expect(doc).toBeValidOpenApiDoc();
+    await expect(doc).toGenerateHeyApiTypes<{
+      asyncQuery: { input: void; output: { data: string } };
+      normal: { input: void; output: string };
+    }>();
+
+    expect(Object.keys(doc.paths ?? {})).toEqual(['/asyncQuery', '/normal']);
+    expect(
+      Object.keys(doc.components?.schemas ?? {}).filter((name) =>
+        name.includes('AsyncGenerator'),
+      ),
+    ).toEqual([]);
+  });
 });

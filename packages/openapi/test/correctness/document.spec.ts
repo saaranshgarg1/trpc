@@ -348,10 +348,11 @@ describe('document', () => {
       uniqueSymbolBrand: { input: void; output: { slug: string } };
       symbolKey: { input: void; output: { name: string } };
       bytes: { input: void; output: { bytes: Blob | File } };
-      promise: { input: void; output: { later: number } };
       fn: { input: void; output: { name: string } };
     }>();
 
+    // a Promise property makes the response stream-like, which a GET cannot answer
+    expect(doc.paths?.['/promise']).toBeUndefined();
     expect(JSON.stringify(doc)).not.toMatch(/__@/);
     expect(doc.paths?.['/symbolKey']?.get?.responses?.['200']).toEqual({
       description: 'Successful response',

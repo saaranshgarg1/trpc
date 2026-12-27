@@ -1710,6 +1710,53 @@ function shouldIncludeProcedureInOpenAPI(type: ProcedureInfo['type']): boolean {
   return type !== 'subscription';
 }
 
+const ASYNC_ITERATOR_SYMBOL = /^__@asyncIterator@\d+$/;
+
+function hasAsyncIterator(type: Type): boolean {
+  return type.getProperties().some((prop) =>
+    ASYNC_ITERATOR_SYMBOL.test(prop.name),
+  );
+}
+
+function isPromiseType(type: Type): boolean {
+  return type.getSymbol()?.name === 'Promise';
+}
+
+/**
+ * Whether a value of `type` can be a stream-like response, which a plain
+ * GET cannot answer (`isDataStream` in `resolveResponse`). A top-level
+ * `Promise` output is unwrapped by tRPC and sent normally, so only an
+ * `AsyncIterable` output or an object with a `Promise` / `AsyncIterable`
+ * property is stream-like.
+ */
+function isStreamLikeOutputType(type: Type, checker: Checker): boolean {
+  const members = type.isUnionType() ? type.getTypes() : [type];
+  if (members.some(hasAsyncIterator)) {
+    return true;
+  }
+  if (!isObjectType(type) && !type.isIntersectionType()) {
+    return false;
+  }
+  if (hasAsyncIterator(type)) {
+    return true;
+  }
+  const propTypes = type
+    .getProperties()
+    .map((prop) => checker.getTypeOfSymbol(prop));
+  const stringIndexType = type.getStringIndexType();
+  if (stringIndexType) {
+    propTypes.push(stringIndexType);
+  }
+  return propTypes.some((propType) => {
+    const propMembers = propType.isUnionType()
+      ? propType.getTypes()
+      : [propType];
+    return propMembers.some(
+      (member) => isPromiseType(member) || hasAsyncIterator(member),
+    );
+  });
+}
+
 function getProcedureInputTypeName(type: Type, path: string): string {
   const directName = getTypeName(type);
   if (directName) {
@@ -1918,6 +1965,11 @@ function extractProcedure(def: ProcedureDef, ctx: WalkCtx): void {
 
   const inputType = inputSym ? checker.getTypeOfSymbol(inputSym) : null;
   const outputType = outputSym ? checker.getTypeOfSymbol(outputSym) : null;
+  if (outputType && isStreamLikeOutputType(outputType, checker)) {
+    // A plain GET cannot answer a stream-like response (415), so leave the
+    // procedure out of the document like a subscription.
+    return;
+  }
   const resolvedInputType =
     inputType && isCollapsedProcedureInputType(inputType)
       ? (recoverProcedureInputType(def, checker) ?? inputType)
