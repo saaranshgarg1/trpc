@@ -722,6 +722,106 @@ async function collectLines(stream: ReadableStream<Uint8Array>) {
   return text.split('\n').filter((line) => line.length > 0);
 }
 
+test('nestedDeferred streams values nested in objects and arrays', async () => {
+  const data = {
+    0: Promise.resolve({
+      group: { deferred: Promise.resolve(42) },
+      list: [Promise.resolve('foo')],
+    }),
+  };
+  const lines = await collectLines(
+    jsonlStreamProducer({ data, nestedDeferred: true }),
+  );
+  expect(lines).toHaveLength(4);
+  const chunk = JSON.parse(lines[1]!);
+  expect(chunk).toEqual([
+    0,
+    0,
+    [
+      [{ group: { deferred: 0 }, list: [0] }],
+      [['group', 'deferred'], 0, 1],
+      [['list', 0], 0, 2],
+    ],
+  ]);
+
+  const [head] = await jsonlStreamConsumer<typeof data>({
+    from: streamFromLines(lines),
+    abortController: new AbortController(),
+  });
+  const value = await head[0];
+  await expect(value.group.deferred).resolves.toBe(42);
+  await expect(value.list[0]).resolves.toBe('foo');
+});
+
+test('nestedDeferred off leaves nested values as objects', async () => {
+  const data = {
+    0: Promise.resolve({
+      group: { deferred: Promise.resolve(42) },
+      list: [Promise.resolve('foo')],
+    }),
+  };
+  const lines = await collectLines(
+    jsonlStreamProducer({ data, nestedDeferred: false }),
+  );
+  expect(lines).toHaveLength(2);
+  expect(JSON.parse(lines[1]!)).toEqual([
+    0,
+    0,
+    [[{ group: { deferred: {} }, list: [{}] }]],
+  ]);
+});
+
+test('nestedDeferred keeps a nested toJSON from producing a broken path', async () => {
+  const data = {
+    0: Promise.resolve({
+      group: {
+        inner: { deferred: Promise.resolve(42) },
+        toJSON: () => ({}),
+      },
+    }),
+  };
+  const lines = await collectLines(
+    jsonlStreamProducer({ data, nestedDeferred: true }),
+  );
+  const [head] = await jsonlStreamConsumer<typeof data>({
+    from: streamFromLines(lines),
+    abortController: new AbortController(),
+  });
+  const value = await head[0];
+  expect(value.group).toEqual({});
+});
+
+test('nestedDeferred reads a getter once', async () => {
+  let reads = 0;
+  const data = {
+    0: Promise.resolve({
+      group: {
+        get value() {
+          return ++reads;
+        },
+      },
+    }),
+  };
+  const [head] = await jsonlStreamConsumer<typeof data>({
+    from: jsonlStreamProducer({ data, nestedDeferred: true }),
+    abortController: new AbortController(),
+  });
+  const value = await head[0];
+  expect(value.group.value).toBe(1);
+  expect(reads).toBe(1);
+});
+
+test('nestedDeferred shares a value with nothing async under it', async () => {
+  const leaf = { value: 1 };
+  const data = {
+    0: Promise.resolve({ left: leaf, right: leaf }),
+  };
+  const lines = await collectLines(
+    jsonlStreamProducer({ data, nestedDeferred: true }),
+  );
+  expect(lines).toHaveLength(2);
+});
+
 test.each([false, true])(
   'reads an iterable after stream completion (truncated: %s)',
   async (truncated) => {

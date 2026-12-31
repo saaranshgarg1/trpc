@@ -231,3 +231,19 @@ const t = initTRPC.create({
 ```
 
 The default `contentType` remains `application/json` for backwards compatibility. Use `application/jsonl` if you want the response header to match the `trpc-accept` / `Accept` header sent by `httpBatchStreamLink`, or choose another value that works better with your tooling.
+
+### Nested deferred promises
+
+By default, `httpBatchStreamLink` only streams promises and async iterables found directly inside another async value. Set `jsonl.nestedDeferred` to stream values nested in plain objects and arrays at any depth:
+
+```ts twoslash
+import { initTRPC } from '@trpc/server';
+
+const t = initTRPC.create({
+  jsonl: {
+    nestedDeferred: true,
+  },
+});
+```
+
+This changes the wire format: a nested value's chunk carries the path to it, such as `["group", "deferred"]`. Older clients don't understand path keys, so update your clients before turning this on.

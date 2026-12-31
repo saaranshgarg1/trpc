@@ -27,7 +27,10 @@ export type JSONLContentType =
   | 'application/x-ndjson'
   | (string & {});
 
-export interface JSONLConfig extends Pick<JSONLProducerOptions, 'pingMs'> {
+export interface JSONLConfig extends Pick<
+  JSONLProducerOptions,
+  'pingMs' | 'nestedDeferred'
+> {
   /**
    * The `content-type` header to use for batch stream responses.
    * Supports any valid content type string.
